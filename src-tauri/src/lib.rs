@@ -46,7 +46,31 @@ pub fn run() {
                 true,
                 &[&settings_item, &check_update_item, &separator, &quit_item],
             )?;
-            let menu = Menu::with_items(app, &[&app_menu])?;
+
+            // macOS 下只有存在“编辑”菜单及其标准项时，输入框的 Cmd+C/Cmd+V/Cmd+A 才会生效
+            let undo_item = PredefinedMenuItem::undo(app, Some("撤销"))?;
+            let redo_item = PredefinedMenuItem::redo(app, Some("重做"))?;
+            let edit_separator = PredefinedMenuItem::separator(app)?;
+            let cut_item = PredefinedMenuItem::cut(app, Some("剪切"))?;
+            let copy_item = PredefinedMenuItem::copy(app, Some("拷贝"))?;
+            let paste_item = PredefinedMenuItem::paste(app, Some("粘贴"))?;
+            let select_all_item = PredefinedMenuItem::select_all(app, Some("全选"))?;
+            let edit_menu = Submenu::with_items(
+                app,
+                "编辑",
+                true,
+                &[
+                    &undo_item,
+                    &redo_item,
+                    &edit_separator,
+                    &cut_item,
+                    &copy_item,
+                    &paste_item,
+                    &select_all_item,
+                ],
+            )?;
+
+            let menu = Menu::with_items(app, &[&app_menu, &edit_menu])?;
             app.set_menu(menu)?;
             Ok(())
         })

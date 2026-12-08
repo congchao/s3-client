@@ -1,6 +1,9 @@
 use crate::config::{AppSettings, APP_CONFIG};
 use crate::models::OssConfig;
 use crate::utils::Oss;
+use aws_sdk_s3::error::SdkError;
+use aws_smithy_types::error::metadata::ProvideErrorMetadata;
+use std::error::Error;
 
 // 配置管理命令
 #[tauri::command]
@@ -53,38 +56,86 @@ pub async fn config_delete(id: String) -> Result<(), String> {
     }
 }
 
+fn describe_sdk_error<E, R>(err: &SdkError<E, R>) -> String
+where
+    E: ProvideErrorMetadata + Error + 'static,
+    R: std::fmt::Debug,
+{
+    let mut parts: Vec<String> = Vec::new();
+
+    if let Some(code) = err.code() {
+        if !code.is_empty() {
+            parts.push(code.to_string());
+        }
+    }
+
+    if let Some(message) = err.message() {
+        if !message.is_empty() && message != "Unknown" {
+            parts.push(message.to_string());
+        }
+    }
+
+    let mut source = Error::source(err);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !parts.iter().any(|part| part == &text) {
+            parts.push(text);
+        }
+        source = cause.source();
+    }
+
+    if parts.is_empty() {
+        err.to_string()
+    } else {
+        parts.join(" | ")
+    }
+}
+
+fn describe_boxed_error(err: &(dyn Error + 'static)) -> String {
+    let mut parts = vec![err.to_string()];
+
+    let mut source = err.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !parts.iter().any(|part| part == &text) {
+            parts.push(text);
+        }
+        source = cause.source();
+    }
+
+    if parts.iter().all(|part| part.is_empty()) {
+        "未知错误".to_string()
+    } else {
+        parts.join(" | ")
+    }
+}
+
 // 连接测试命令
 #[tauri::command]
 pub async fn config_test(config: OssConfig) -> Result<bool, String> {
-    let oss = Oss::new_with_config(&config);
+    let oss = Oss::new_with_config(&config)
+        .map_err(|e| format!("创建 OSS 实例失败: {}", e))?;
 
-    match oss {
-        Ok(oss_instance) => {
-            let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                if config.bucket.trim().is_empty() {
-                    oss_instance.list_buckets().await.map(|_| ())
-                } else {
-                    oss_instance
-                        .list_objects(&config.bucket, Option::from(""), Option::from(1), None)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
-                };
+    let result: Result<(), String> = if config.bucket.trim().is_empty() {
+        oss.list_buckets()
+            .await
+            .map(|_| ())
+            .map_err(|e| describe_boxed_error(e.as_ref()))
+    } else {
+        oss.list_objects(&config.bucket, Some(""), Some(1), None)
+            .await
+            .map(|_| ())
+            .map_err(|e| describe_sdk_error(&e))
+    };
 
-            match result {
-                Ok(_) => {
-                    println!("连接测试成功: {}", config.name);
-                    Ok(true)
-                }
-                Err(e) => {
-                    println!("连接测试失败: {}", e);
-                    Err(format!("连接测试失败: {}", e))
-                }
-            }
+    match result {
+        Ok(_) => {
+            println!("连接测试成功: {}", config.name);
+            Ok(true)
         }
-        Err(e) => {
-            println!("创建OSS实例失败: {}", e);
-            Err(format!("创建OSS实例失败: {}", e))
+        Err(detail) => {
+            println!("连接测试失败: {}({}) - {}", config.name, config.endpoint, detail);
+            Err(format!("连接测试失败: {}", detail))
         }
     }
 }

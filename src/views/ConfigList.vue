@@ -165,7 +165,13 @@ const testSingleConfig = async (record: OssConfig): Promise<void> => {
   } catch (error) {
     console.error('测试单个配置失败:', error)
     message.destroy()
-    message.error(`测试失败: ${error instanceof Error ? error.message : '未知错误'}`)
+    if (typeof error === 'string') {
+      message.error(`【${record.name}】${error}`)
+    } else if (error instanceof Error) {
+      message.error(`测试失败: ${error.message}`)
+    } else {
+      message.error(`【${record.name}】连接测试失败`)
+    }
   }
 }
 

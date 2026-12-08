@@ -79,7 +79,14 @@ const testConnection = async (): Promise<void> => {
     }
   } catch (error) {
     console.error('连接测试失败:', error)
-    message.error(`连接测试失败: ${error instanceof Error ? error.message : '未知错误'}`)
+    if (typeof error === 'string') {
+      // 后端 Tauri 命令直接返回字符串错误，原样展示（已带“连接测试失败”前缀）
+      message.error(error)
+    } else if (error instanceof Error) {
+      message.error(`连接测试失败: ${error.message}`)
+    } else {
+      message.error('请检查表单填写是否完整')
+    }
   } finally {
     testing.value = false
   }
